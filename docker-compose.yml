@@ -1,0 +1,59 @@
+services:
+
+  # Service 1: FastAPI — Transaction API
+  fastapi:
+    build:
+      context: .           # Dockerfile ada di folder yang sama
+      dockerfile: Dockerfile
+    container_name: transaction-api
+    ports:
+      - "8000:8000"        # host:container — akses via localhost:8000
+    networks:
+      - monitoring-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 30s        # cek setiap 30 detik
+      timeout: 10s         # timeout jika tidak ada respon
+      retries: 3           # coba 3x sebelum dinyatakan unhealthy
+      start_period: 10s    # tunggu 10s sebelum mulai health check
+
+  # Service 2: Grafana — Dashboard & Alerting
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana-dashboard
+    ports:
+      - "3000:3000"        # akses Grafana via localhost:3000
+    environment:
+      # Kredensial default admin Grafana
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin123
+
+      # Install plugin Infinity Data Source otomatis saat container start
+      - GF_INSTALL_PLUGINS=yesoreyeram-infinity-datasource
+
+      # Izinkan Grafana melakukan request ke URL eksternal (ke FastAPI)
+      - GF_SECURITY_ALLOW_EMBEDDING=true
+      - GF_AUTH_ANONYMOUS_ENABLED=false
+
+    volumes:
+      # Simpan data Grafana (dashboard, datasource, alert) secara persisten
+      # Kalau container dihapus, konfigurasi Grafana tidak ikut hilang
+      - grafana-storage:/var/lib/grafana
+
+    networks:
+      - monitoring-network
+    restart: unless-stopped
+    depends_on:
+      fastapi:
+        condition: service_healthy   # Grafana baru start setelah FastAPI healthy
+
+# Network — Agar FastAPI dan Grafana bisa saling berkomunikasi
+networks:
+  monitoring-network:
+    driver: bridge
+
+# Volume — Penyimpanan persisten untuk data Grafana
+volumes:
+  grafana-storage:
+    driver: local
